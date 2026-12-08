@@ -19,6 +19,13 @@ lets you send messages to any of them.
   message you send shows when the other phone confirmed it, or why it didn't.
 - **Ping:** sends a short message. The time it shows is the round trip to the
   other phone and back.
+- **Speed test:** in a conversation, tap the speedometer and pick an amount. It
+  goes out the way a file would: as 16 KB messages, the largest PeerMesh takes,
+  each sent once the one before it is confirmed. The app shows how many KB per
+  second got through, from the first message to the last confirmation, and the
+  other phone counts the messages as they arrive. Run it from both phones, since
+  the two directions can differ, and through a relay to see what each hop costs.
+  A ping during a test shows how long a chat message waits behind it.
 - **Screen locked:** lock one phone and send it a message from another. It
   arrives as a notification.
 - **Relaying:** use three phones. Put the first and the last out of each other's

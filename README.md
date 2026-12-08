@@ -134,8 +134,9 @@ Bluetooth.
 ## Demo
 
 [Examples/PeerMeshDemo](Examples/PeerMeshDemo) is a small app for trying PeerMesh
-on real phones. It lists the phones in reach, sends messages and pings, and shows
-messages that arrive while the screen is locked.
+on real phones. It lists the phones in reach, sends messages and pings, measures
+how fast data gets through, and shows messages that arrive while the screen is
+locked.
 
 ## License
 

@@ -43,6 +43,23 @@ struct ConversationView: View {
         .toolbar {
             // A short message whose delivery time is the round trip to the other phone.
             Button("Ping") { chat.send("Ping", to: peer) }
+            if chat.speedTestPeer == peer {
+                Button("Stop Test") { chat.stopSpeedTest() }
+            } else {
+                Menu {
+                    Section("Speed test") {
+                        ForEach(SpeedTest.sizes, id: \.self) { size in
+                            Button("Send \(SpeedTest.describe(size: size))") {
+                                chat.startSpeedTest(size: size, to: peer)
+                            }
+                        }
+                    }
+                } label: {
+                    Label("Speed Test", systemImage: "speedometer")
+                }
+                // One test runs at a time, and only to a phone in reach.
+                .disabled(chat.speedTestPeer != nil || !chat.peers.contains { $0.id == peer })
+            }
         }
         .onAppear { chat.conversationAppeared(peer) }
         .onDisappear { chat.conversationDisappeared(peer) }
@@ -63,6 +80,11 @@ private struct EntryRow: View {
         let isOwn = entry.sender == nil
         VStack(alignment: isOwn ? .trailing : .leading, spacing: 2) {
             Text(entry.text)
+            if let test = entry.speedTest {
+                Text(isOwn ? test.progress : test.arrivals)
+                    .font(.headline)
+                    .monospacedDigit()
+            }
             Text(detail)
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -73,7 +95,10 @@ private struct EntryRow: View {
     private var detail: String {
         let time = entry.date.formatted(date: .omitted, time: .standard)
         if let sender = entry.sender {
-            return "\(time), \(sender.hops == 1 ? "in range" : "\(sender.hops) hops")"
+            return "\(time), \(Self.describe(hops: sender.hops))"
+        }
+        if let test = entry.speedTest {
+            return test.hops.map { "\(time), \(Self.describe(hops: $0))" } ?? time
         }
         switch entry.status {
         case .delivered(let duration):
@@ -83,5 +108,9 @@ private struct EntryRow: View {
         case .sending, nil:
             return "\(time), sending..."
         }
+    }
+
+    private static func describe(hops: Int) -> String {
+        hops == 1 ? "in range" : "\(hops) hops"
     }
 }

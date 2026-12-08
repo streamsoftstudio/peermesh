@@ -29,6 +29,8 @@ final class Chat {
         /// The phone that sent the message, or `nil` if this phone sent it.
         let sender: Peer?
         var status: Status?
+        /// Set when the entry shows a speed test rather than a message.
+        var speedTest: SpeedTest?
     }
 
     static let service = "rs.streamsoft.peermesh.demo"
@@ -43,9 +45,13 @@ final class Chat {
     private(set) var names: [PeerID: String] = [:]
     private(set) var unread: [PeerID: Int] = [:]
     private(set) var openConversation: PeerID?
+    /// The phone a speed test is running to. Tests run one at a time, so they don't share the
+    /// radio.
+    private(set) var speedTestPeer: PeerID?
 
     @ObservationIgnored private var mesh: Mesh?
     @ObservationIgnored private var tasks: [Task<Void, Never>] = []
+    @ObservationIgnored private var speedTestTask: Task<Void, Never>?
 
     init() {
         name = UserDefaults.standard.string(forKey: "name") ?? UIDevice.current.name
@@ -85,6 +91,43 @@ final class Chat {
                 conversations[peer]?[index].status = status
             }
         }
+    }
+
+    /// Sends `size` bytes to a phone as a ``SpeedTest``, and shows how fast they get through.
+    func startSpeedTest(size: Int, to peer: PeerID) {
+        guard let mesh, speedTestPeer == nil else { return }
+        let test = SpeedTest(
+            number: .random(in: .min ... .max),
+            count: size / Mesh.maximumMessageSize,
+            hops: peers.first { $0.id == peer }?.hops
+        )
+        let entry = Entry(text: "Speed test, \(SpeedTest.describe(size: test.size))", sender: nil, speedTest: test)
+        conversations[peer, default: []].append(entry)
+        speedTestPeer = peer
+        speedTestTask = Task {
+            let start = ContinuousClock.now
+            var outcome = SpeedTest.Outcome.finished
+            for index in 0..<test.count {
+                do {
+                    try await mesh.send(test.message(index), to: peer)
+                } catch {
+                    outcome = .failed(Self.describe(error))
+                    break
+                }
+                let elapsed = ContinuousClock.now - start
+                updateSpeedTest(entry.id, with: peer) {
+                    $0.completed = index + 1
+                    $0.elapsed = elapsed
+                }
+            }
+            updateSpeedTest(entry.id, with: peer) { $0.outcome = outcome }
+            speedTestPeer = nil
+            speedTestTask = nil
+        }
+    }
+
+    func stopSpeedTest() {
+        speedTestTask?.cancel()
     }
 
     func conversationAppeared(_ peer: PeerID) {
@@ -139,8 +182,11 @@ final class Chat {
 
     private func receive(_ message: Message) {
         let sender = message.sender
-        let text = String(decoding: message.data, as: UTF8.self)
         names[sender.id] = sender.name
+        if let piece = SpeedTest.Piece(message.data) {
+            return receive(piece, from: sender)
+        }
+        let text = String(decoding: message.data, as: UTF8.self)
         conversations[sender.id, default: []].append(Entry(text: text, sender: sender))
         let isInBackground = UIApplication.shared.applicationState != .active
         if isInBackground || openConversation != sender.id {
@@ -149,6 +195,26 @@ final class Chat {
         if isInBackground {
             notify(from: sender.name, text: text)
         }
+    }
+
+    /// Shows a speed test from another phone as one entry that counts its messages as they
+    /// arrive. Test messages don't count as unread and don't show notifications.
+    private func receive(_ piece: SpeedTest.Piece, from sender: Peer) {
+        if let index = conversations[sender.id]?.lastIndex(where: { $0.sender != nil && $0.speedTest?.number == piece.number }) {
+            conversations[sender.id]?[index].speedTest?.completed = piece.index + 1
+        } else {
+            let test = SpeedTest(number: piece.number, count: piece.count, hops: sender.hops, completed: piece.index + 1)
+            let entry = Entry(text: "Speed test, \(SpeedTest.describe(size: test.size))", sender: sender, speedTest: test)
+            conversations[sender.id, default: []].append(entry)
+        }
+    }
+
+    private func updateSpeedTest(_ entry: Entry.ID, with peer: PeerID, _ update: (inout SpeedTest) -> Void) {
+        guard let index = conversations[peer]?.firstIndex(where: { $0.id == entry }),
+              var test = conversations[peer]?[index].speedTest
+        else { return }
+        update(&test)
+        conversations[peer]?[index].speedTest = test
     }
 
     private func notify(from name: String, text: String) {
